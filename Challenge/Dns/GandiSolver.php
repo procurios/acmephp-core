@@ -49,7 +49,7 @@ class GandiSolver implements MultipleChallengesSolverInterface, ConfigurableServ
      */
     private $apiKey;
 
-    public function __construct(DnsDataExtractor $extractor = null, ClientInterface $client = null)
+    public function __construct(?DnsDataExtractor $extractor = null, ?ClientInterface $client = null)
     {
         $this->extractor = $extractor ?: new DnsDataExtractor();
         $this->client = $client ?: new Client();
@@ -64,28 +64,70 @@ class GandiSolver implements MultipleChallengesSolverInterface, ConfigurableServ
         $this->apiKey = $config['api_key'];
     }
 
-    /**
-     * {@inheritdoc}
-     */
     public function supports(AuthorizationChallenge $authorizationChallenge): bool
     {
         return 'dns-01' === $authorizationChallenge->getType();
     }
 
-    /**
-     * {@inheritdoc}
-     */
     public function solve(AuthorizationChallenge $authorizationChallenge)
     {
         return $this->solveAll([$authorizationChallenge]);
     }
 
-    /**
-     * {@inheritdoc}
-     */
     public function solveAll(array $authorizationChallenges)
     {
+        $apiData = $this->prepareDataForAPICalls($authorizationChallenges);
+
+        foreach ($apiData as $topLevelDomain => $subDomains) {
+            foreach ($subDomains as $subDomain => $recordValues) {
+                $this->client->request(
+                    'PUT',
+                    'https://dns.api.gandi.net/api/v5/domains/'.$topLevelDomain.'/records/'.$subDomain.'/TXT',
+                    [
+                        'headers' => [
+                            'X-Api-Key' => $this->apiKey,
+                        ],
+                        'json' => [
+                            'rrset_type' => 'TXT',
+                            'rrset_ttl' => 600,
+                            'rrset_name' => $subDomain,
+                            'rrset_values' => $recordValues,
+                        ],
+                    ]
+                );
+            }
+        }
+    }
+
+    public function cleanup(AuthorizationChallenge $authorizationChallenge)
+    {
+        return $this->cleanupAll([$authorizationChallenge]);
+    }
+
+    public function cleanupAll(array $authorizationChallenges)
+    {
+        $apiData = $this->prepareDataForAPICalls($authorizationChallenges);
+
+        foreach ($apiData as $topLevelDomain => $subDomains) {
+            foreach (\array_keys($subDomains) as $subDomain) {
+                $this->client->request(
+                    'DELETE',
+                    'https://dns.api.gandi.net/api/v5/domains/'.$topLevelDomain.'/records/'.$subDomain.'/TXT',
+                    [
+                        'headers' => [
+                            'X-Api-Key' => $this->apiKey,
+                        ],
+                    ]
+                );
+            }
+        }
+    }
+
+    public function prepareDataForAPICalls(array $authorizationChallenges)
+    {
         Assert::allIsInstanceOf($authorizationChallenges, AuthorizationChallenge::class);
+
+        $apiData = [];
 
         foreach ($authorizationChallenges as $authorizationChallenge) {
             $topLevelDomain = $this->getTopLevelDomain($authorizationChallenge->getDomain());
@@ -94,55 +136,18 @@ class GandiSolver implements MultipleChallengesSolverInterface, ConfigurableServ
 
             $subDomain = \str_replace('.'.$topLevelDomain.'.', '', $recordName);
 
-            $this->client->request(
-                'PUT',
-                'https://dns.api.gandi.net/api/v5/domains/'.$topLevelDomain.'/records/'.$subDomain.'/TXT',
-                [
-                    'headers' => [
-                        'X-Api-Key' => $this->apiKey,
-                    ],
-                    'json' => [
-                        'rrset_type' => 'TXT',
-                        'rrset_ttl' => 600,
-                        'rrset_name' => $subDomain,
-                        'rrset_values' => [$recordValue],
-                    ],
-                ]
-            );
+            if (!\array_key_exists($topLevelDomain, $apiData)) {
+                $apiData[$topLevelDomain] = [];
+            }
+
+            if (!\array_key_exists($subDomain, $apiData[$topLevelDomain])) {
+                $apiData[$topLevelDomain][$subDomain] = [];
+            }
+
+            $apiData[$topLevelDomain][$subDomain][] = $recordValue;
         }
-    }
 
-    /**
-     * {@inheritdoc}
-     */
-    public function cleanup(AuthorizationChallenge $authorizationChallenge)
-    {
-        return $this->cleanupAll([$authorizationChallenge]);
-    }
-
-    /**
-     * {@inheritdoc}
-     */
-    public function cleanupAll(array $authorizationChallenges)
-    {
-        Assert::allIsInstanceOf($authorizationChallenges, AuthorizationChallenge::class);
-
-        foreach ($authorizationChallenges as $authorizationChallenge) {
-            $topLevelDomain = $this->getTopLevelDomain($authorizationChallenge->getDomain());
-            $recordName = $this->extractor->getRecordName($authorizationChallenge);
-
-            $subDomain = \str_replace('.'.$topLevelDomain.'.', '', $recordName);
-
-            $this->client->request(
-                'DELETE',
-                'https://dns.api.gandi.net/api/v5/domains/'.$topLevelDomain.'/records/'.$subDomain.'/TXT',
-                [
-                    'headers' => [
-                        'X-Api-Key' => $this->apiKey,
-                    ],
-                ]
-            );
-        }
+        return $apiData;
     }
 
     protected function getTopLevelDomain(string $domain): string

@@ -58,10 +58,10 @@ class LibDnsResolver implements DnsResolverInterface
     private $nameServer;
 
     public function __construct(
-        QuestionFactory $questionFactory = null,
-        MessageFactory $messageFactory = null,
-        Encoder $encoder = null,
-        Decoder $decoder = null,
+        ?QuestionFactory $questionFactory = null,
+        ?MessageFactory $messageFactory = null,
+        ?Encoder $encoder = null,
+        ?Decoder $decoder = null,
         $nameServer = '8.8.8.8'
     ) {
         $this->questionFactory = $questionFactory ?: new QuestionFactory();
@@ -97,7 +97,7 @@ class LibDnsResolver implements DnsResolverInterface
             try {
                 $response = $this->request($domain, ResourceTypes::TXT, $ipNameServer[0]);
             } catch (\Exception $e) {
-                throw new AcmeDnsResolutionException(sprintf('Unable to find domain %s on nameserver %s', $domain, $nameServer));
+                throw new AcmeDnsResolutionException(sprintf('Unable to find domain %s on nameserver %s', $domain, $nameServer), $e);
             }
             $entries = [];
             foreach ($response->getAnswerRecords() as $record) {

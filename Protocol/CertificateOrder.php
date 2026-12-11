@@ -29,7 +29,7 @@ class CertificateOrder
     /** @var string */
     private $status;
 
-    public function __construct(array $authorizationsChallenges, string $orderEndpoint = null, string $status = null)
+    public function __construct(array $authorizationsChallenges, ?string $orderEndpoint = null, ?string $status = null)
     {
         foreach ($authorizationsChallenges as &$authorizationChallenges) {
             foreach ($authorizationChallenges as &$authorizationChallenge) {
@@ -83,6 +83,8 @@ class CertificateOrder
      */
     public function getAuthorizationChallenges(string $domain): array
     {
+        $domain = strtolower($domain);
+
         if (!isset($this->authorizationsChallenges[$domain])) {
             throw new AcmeCoreClientException('The order does not contains any authorization challenge for the domain '.$domain);
         }
